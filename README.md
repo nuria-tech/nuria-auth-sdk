@@ -96,13 +96,16 @@ try {
   await auth.loginWithPassword({ email, password });
 } catch (error) {
   if (error instanceof AuthError && error.code === AuthErrorCode.MFA_REQUIRED) {
-    const { challengeId } = error.details.mfa;
+    const mfa = error.details.mfa;
+    if (mfa) {
+      const { challengeId } = mfa;
 
-    // 6-digit TOTP code from the authenticator app:
-    const session = await auth.verifyMfaLogin({ challengeId, code: '123456' });
+      // 6-digit TOTP code from the authenticator app:
+      const session = await auth.verifyMfaLogin({ challengeId, code: '123456' });
 
-    // or a single-use recovery code (xxxx-xxxx-xxxx) when the device is lost:
-    // const session = await auth.verifyMfaLogin({ challengeId, recoveryCode: 'abcd-efgh-ijkl' });
+      // or a single-use recovery code (xxxx-xxxx-xxxx) when the device is lost:
+      // const session = await auth.verifyMfaLogin({ challengeId, recoveryCode: 'abcd-efgh-ijkl' });
+    }
   } else {
     throw error;
   }

@@ -1032,21 +1032,41 @@ export class DefaultAuthClient implements AuthClient {
 
   private throwIfChallengeRequired(data: Record<string, unknown>): void {
     if (data?.mfaRequired === true) {
+      const mfa = this.requireChallenge(data.mfa, 'mfa', data);
       throw new AuthError(
         AuthErrorCode.MFA_REQUIRED,
         'MFA code required, call verifyMfaLogin() with the challenge from AuthError.details.mfa',
         undefined,
-        { body: data, mfa: normalizeChallenge(data.mfa) },
+        { body: data, mfa },
       );
     }
     if (data?.stepUpRequired === true) {
+      const stepUp = this.requireChallenge(data.stepUp, 'stepUp', data);
       throw new AuthError(
         AuthErrorCode.STEP_UP_REQUIRED,
         'Step-up required, call verifyLoginCode() with the challenge from AuthError.details.stepUp',
         undefined,
-        { body: data, stepUp: normalizeChallenge(data.stepUp) },
+        { body: data, stepUp },
       );
     }
+  }
+
+  private requireChallenge(
+    raw: unknown,
+    field: 'mfa' | 'stepUp',
+    body: Record<string, unknown>,
+  ): TwoFactorChallenge {
+    const challenge =
+      raw && typeof raw === 'object' ? normalizeChallenge(raw) : null;
+    if (!challenge || !challenge.challengeId) {
+      throw new AuthError(
+        AuthErrorCode.TOKEN_EXCHANGE_FAILED,
+        `Server required a challenge but sent no usable "${field}" challenge`,
+        undefined,
+        { body },
+      );
+    }
+    return challenge;
   }
 
   async loginWithGoogleCode(options: GoogleCodeLoginOptions): Promise<Session> {

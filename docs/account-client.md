@@ -1,13 +1,15 @@
 # Account client
 
-Atualizado em 2026-11-04. `DefaultAccountClient` (`src/client/account-client.ts`) implementa `AccountClient`: wrappers finos, autenticados por Bearer, sobre os endpoints `/v2/me/*` do kernel.
+`DefaultAccountClient` (`src/client/account-client.ts`) implements `AccountClient`: thin, Bearer-authenticated wrappers over the `/v2/me/*` endpoints. Reach it through `auth.account`.
 
-## Sessão e token
+## Session and token
 
-O token de acesso é buscado a cada chamada por `getAccessToken`, que o cliente de autenticação mantém renovado por refresh silencioso. O account client não guarda estado de token. Os cabeçalhos vêm de `buildAuthHeaders`, injetado pelo cliente de autenticação para que sessões presas a DPoP enviem o esquema `DPoP` com a prova; sem injeção, usa Bearer simples.
+The access token is fetched on every call through `getAccessToken`, which the auth client keeps fresh with silent refresh. The account client holds no token state. Headers come from `buildAuthHeaders`, injected by the auth client so that DPoP-bound sessions send the `DPoP` scheme with its proof; without injection it falls back to plain Bearer.
 
-## Regras por chamada
+## Per-call rules
 
-- `enrollPasskey`: o desafio de registro (begin, `navigator.credentials.create()`, finish) é de uso único e preso ao sujeito no servidor, então o fluxo inteiro precisa terminar na mesma sessão.
-- `confirmEmailVerification`: não exige sessão, o token já se autentica sozinho; usa o transporte diretamente.
-- `getRecoveryCodes`: o kernel responde 404 com `{ error: "not_found", error_description }` quando o TOTP está desligado ou não há códigos (`AuthFacade.GetRecoveryCodes`). O transporte converte isso em `AuthError` com `details.status = 404`, e o método devolve `null`. Qualquer outro erro é repassado.
+- `enrollPasskey`: the registration challenge (begin, `navigator.credentials.create()`, finish) is single-use and bound to the subject on the server, so the whole flow must complete in the same session.
+- `confirmEmailVerification`: needs no session, the token authenticates itself; it uses the transport directly.
+- `disableTotp` and `getRecoveryCodes`: both require `{ code }`, the current TOTP code. A missing, empty or blank code throws `INVALID_CONFIG` before any request is sent.
+- `getRecoveryCodes`: returns `null` when the server answers 404 (TOTP off or no recovery codes). The transport turns that into an `AuthError` with `details.status === 404` and the method maps it to `null`; any other error is rethrown. The server only answers 404 for TOTP off after nuria-tech/nuria-auth#40 is deployed.
+- A user without TOTP has no code to give, so check `getTwoFactorStatus()` first and only call `disableTotp` or `getRecoveryCodes` when `totpEnabled` is `true`.

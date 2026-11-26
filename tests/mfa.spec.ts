@@ -135,6 +135,47 @@ describe('MFA challenge on primary login endpoints', () => {
     });
   }
 
+  it('throws TOKEN_EXCHANGE_FAILED when mfaRequired has no usable mfa challenge', async () => {
+    for (const body of [
+      { mfaRequired: true },
+      { mfaRequired: true, mfa: {} },
+    ]) {
+      await expect(
+        makeClient(makeMockTransport(body)).loginWithPassword({
+          email: 'a@nuria.com.br',
+          password: 'pw',
+        }),
+      ).rejects.toMatchObject({ code: AuthErrorCode.TOKEN_EXCHANGE_FAILED });
+    }
+  });
+
+  it('throws TOKEN_EXCHANGE_FAILED when stepUpRequired has no usable stepUp challenge', async () => {
+    for (const body of [
+      { stepUpRequired: true },
+      { stepUpRequired: true, stepUp: {} },
+    ]) {
+      await expect(
+        makeClient(makeMockTransport(body)).loginWithPassword({
+          email: 'a@nuria.com.br',
+          password: 'pw',
+        }),
+      ).rejects.toMatchObject({ code: AuthErrorCode.TOKEN_EXCHANGE_FAILED });
+    }
+  });
+
+  it('requiresPasswordReset wins over mfaRequired on loginWithPassword', async () => {
+    const transport = makeMockTransport({
+      ...MFA_BODY,
+      requiresPasswordReset: true,
+    });
+    await expect(
+      makeClient(transport).loginWithPassword({
+        email: 'a@nuria.com.br',
+        password: 'pw',
+      }),
+    ).rejects.toMatchObject({ code: AuthErrorCode.FORCE_PASSWORD_RESET });
+  });
+
   it('does not treat mfaRequired false as a challenge', async () => {
     const transport = makeMockTransport({
       ...SUCCESS_BODY,
@@ -196,6 +237,18 @@ describe('verifyMfaLogin', () => {
     const transport = makeMockTransport(SUCCESS_BODY);
     await expect(
       makeClient(transport).verifyMfaLogin({ challengeId: 'chal-1' }),
+    ).rejects.toMatchObject({ code: AuthErrorCode.INVALID_CONFIG });
+    expect(transport.request).not.toHaveBeenCalled();
+  });
+
+  it('rejects a whitespace-only code or recoveryCode without calling the network', async () => {
+    const transport = makeMockTransport(SUCCESS_BODY);
+    const client = makeClient(transport);
+    await expect(
+      client.verifyMfaLogin({ challengeId: 'chal-1', code: '   ' }),
+    ).rejects.toMatchObject({ code: AuthErrorCode.INVALID_CONFIG });
+    await expect(
+      client.verifyMfaLogin({ challengeId: 'chal-1', recoveryCode: '   ' }),
     ).rejects.toMatchObject({ code: AuthErrorCode.INVALID_CONFIG });
     expect(transport.request).not.toHaveBeenCalled();
   });

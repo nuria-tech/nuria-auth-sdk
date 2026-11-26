@@ -1,4 +1,4 @@
-import type { MfaChallenge } from '../core/types';
+import type { MfaChallenge, TwoFactorChallenge } from '../core/types';
 
 export enum AuthErrorCode {
   INVALID_CONFIG = 'INVALID_CONFIG',
@@ -26,7 +26,7 @@ export interface AuthErrorDetails {
   feature?: string;
   body?: unknown;
   mfa?: MfaChallenge;
-  stepUp?: MfaChallenge;
+  stepUp?: TwoFactorChallenge;
 }
 
 export class AuthError extends Error {

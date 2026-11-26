@@ -6,14 +6,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-### Added
-
-- **`DeviceInfo` new optional fields**: `clientId` (`string | null`, `null` means a browser), `clientName` (`string | null`), `activeSessions` (`number`) and `canTrust` (`boolean`), as returned by `GET /v2/me/devices`. They depend on nuria-auth with PR #31 deployed. All four are optional, so the change is backward compatible: payloads from older backends, without these fields, remain valid and `listDevices()` passes the JSON through unchanged.
-
-### Fixed
-
-- **`getRecoveryCodes`** now returns `null` when the server answers 404 (TOTP off or no recovery codes). The 404 check read `error.status`, which `AuthError` does not have, so the call threw instead; it now reads `error.details.status`.
-
 ## [9.7.0] - 2026-10-29
 
 Adds client support for multi-factor sign-in. Against a server that does not enforce it, nothing changes: no new field appears in any response and every existing call behaves as before.
@@ -25,16 +17,19 @@ Adds client support for multi-factor sign-in. Against a server that does not enf
 - **`auth.account.getTwoFactorStatus()`** also returns `backupCodesRemaining` (`number | null`).
 - **`PasskeyInfo.backupEligible` and `backupState`** (`boolean | null`, `null` when unknown): a passkey with either one `false` is bound to its device, so a UI can warn the user before it becomes their only way in. The server limits how many passkeys an account can have (`invalid_operation` when the limit is reached).
 - New exported types `MfaChallenge` and `VerifyMfaLoginOptions`.
+- **`DeviceInfo` new optional fields**: `clientId` (`string | null`, `null` means a browser), `clientName` (`string | null`), `activeSessions` (`number`) and `canTrust` (`boolean`), as returned by `GET /v2/me/devices`. They depend on nuria-auth with PR #31 deployed. All four are optional, so the change is backward compatible: payloads from older backends, without these fields, remain valid and `listDevices()` passes the JSON through unchanged.
 
 ### Changed
 
 - **`enrollTotp` and `regenerateRecoveryCodes` accept an optional `{ code }`** (current TOTP code), because the server may require it to re-enroll or regenerate. Existing call sites still compile.
 - **`disableTotp` and `getRecoveryCodes` now require `{ code }`**, because the server always required the current TOTP code for both. A missing, empty or blank code throws `INVALID_CONFIG` before any request. Call sites that passed no argument stop compiling, and they could never succeed against the server anyway.
 - **`AuthClient` and `TwoFactorStatus` gained required members** (`verifyMfaLogin`, `backupCodesRemaining`). Code that implements or mocks these interfaces by hand must add them.
+- **`AuthErrorCode` gained `MFA_REQUIRED` and `STEP_UP_REQUIRED`**: an exhaustive `switch` over `AuthErrorCode` (one that relies on `never` in the default branch) stops compiling until it handles the two new members.
 
 ### Fixed
 
-- **`getRecoveryCodes`** called a `GET` route that does not exist. It now calls `POST /v2/me/2fa/totp/recovery-codes/view` with the TOTP code.
+- **`getRecoveryCodes`** called a `GET` route that does not exist. It now calls `POST /v2/me/2fa/totp/recovery-codes/view` with the TOTP code, and returns `null` when the server answers 404. The 404 check read `error.status`, which `AuthError` does not have, so the call threw instead; it now reads `error.details.status`. The server only answers 404 for TOTP off after nuria-tech/nuria-auth#40 is deployed; a caller whose user has no TOTP should check `getTwoFactorStatus()` first.
+- **Login challenge guard**: a response with `mfaRequired: true` and no `mfa` object, or `stepUpRequired: true` and no `stepUp` object, or a challenge with an empty `challengeId`, now throws `AuthError` with `TOKEN_EXCHANGE_FAILED` instead of exposing a challenge with `challengeId: ''`.
 - **`disableTotp`** sent no body although the server always required the TOTP code, so it could never succeed. It now sends the required `{ code }`.
 
 ## [9.6.0] - 2026-07-09
