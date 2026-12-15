@@ -27,7 +27,7 @@ function npmPackDryRun() {
     shell: SHELL_PATH,
   });
 
-  return JSON.parse(output) as Array<{
+  return Object.values(JSON.parse(output)) as Array<{
     files: Array<{ path: string; size: number }>;
   }>;
 }
