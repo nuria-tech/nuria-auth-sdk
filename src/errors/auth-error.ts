@@ -1,4 +1,8 @@
-import type { MfaChallenge, TwoFactorChallenge } from '../core/types';
+import type {
+  MfaChallenge,
+  MfaEnrollmentChallenge,
+  TwoFactorChallenge,
+} from '../core/types';
 
 export enum AuthErrorCode {
   INVALID_CONFIG = 'INVALID_CONFIG',
@@ -15,6 +19,8 @@ export enum AuthErrorCode {
   FORCE_PASSWORD_RESET = 'FORCE_PASSWORD_RESET',
   MFA_REQUIRED = 'MFA_REQUIRED',
   STEP_UP_REQUIRED = 'STEP_UP_REQUIRED',
+  PASSKEY_REQUIRED = 'PASSKEY_REQUIRED',
+  MFA_ENROLLMENT_REQUIRED = 'MFA_ENROLLMENT_REQUIRED',
 }
 
 export interface AuthErrorDetails {
@@ -27,6 +33,7 @@ export interface AuthErrorDetails {
   body?: unknown;
   mfa?: MfaChallenge;
   stepUp?: TwoFactorChallenge;
+  mfaEnrollment?: MfaEnrollmentChallenge;
 }
 
 export class AuthError extends Error {

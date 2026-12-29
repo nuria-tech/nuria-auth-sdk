@@ -5,11 +5,14 @@ import type {
   AssuranceLevel,
   AuthClient,
   AuthTransport,
+  BeginMfaEnrollmentOptions,
+  ConfirmMfaEnrollmentOptions,
   DeviceUserCodeLookup,
   GoogleCodeLoginOptions,
   LoginCodeChallengeOptions,
   LoginMethodsConfig,
   LogoutOptions,
+  MfaEnrollmentResult,
   OidcLoginOptions,
   OidcProvider,
   PasskeyLoginOptions,
@@ -21,6 +24,7 @@ import type {
   StorageAdapter,
   TokenClaims,
   TokenSet,
+  TotpEnrollment,
   TwoFactorChallenge,
   VerifyLoginCodeOptions,
   VerifyMfaLoginOptions,
@@ -1030,7 +1034,82 @@ export class DefaultAuthClient implements AuthClient {
     return this.createSession(tokens);
   }
 
+  async beginMfaEnrollment(
+    options: BeginMfaEnrollmentOptions,
+  ): Promise<TotpEnrollment> {
+    const challengeId = options?.challengeId?.trim();
+    const emailCode = options?.emailCode?.trim();
+    if (!challengeId) {
+      throw new AuthError(
+        AuthErrorCode.INVALID_CONFIG,
+        'challengeId is required for beginMfaEnrollment',
+      );
+    }
+
+    const response = await this.transport.request<Record<string, unknown>>(
+      `${this.config.baseUrl}/v2/login/mfa/enroll/begin`,
+      {
+        method: 'POST',
+        credentials: 'include',
+        body: emailCode ? { challengeId, emailCode } : { challengeId },
+      },
+    );
+    const secret = response.data?.secret;
+    const otpauthUri = response.data?.otpauthUri;
+    if (
+      typeof secret !== 'string' ||
+      !secret ||
+      typeof otpauthUri !== 'string' ||
+      !otpauthUri
+    ) {
+      throw new AuthError(
+        AuthErrorCode.TOKEN_EXCHANGE_FAILED,
+        'Server sent no usable MFA enrollment secret',
+      );
+    }
+    return { secret, otpauthUri };
+  }
+
+  async confirmMfaEnrollment(
+    options: ConfirmMfaEnrollmentOptions,
+  ): Promise<MfaEnrollmentResult> {
+    const challengeId = options?.challengeId?.trim();
+    const code = options?.code?.trim();
+    if (!challengeId || !code) {
+      throw new AuthError(
+        AuthErrorCode.INVALID_CONFIG,
+        'challengeId and code are required for confirmMfaEnrollment',
+      );
+    }
+
+    const response = await this.transport.request<Record<string, unknown>>(
+      `${this.config.baseUrl}/v2/login/mfa/enroll/confirm`,
+      {
+        method: 'POST',
+        credentials: 'include',
+        body: { challengeId, code },
+      },
+    );
+    const tokens = normalizeTokenSet(response.data, this.now);
+    const session = await this.createSession(tokens);
+    const { recoveryCodes } = response.data;
+    return {
+      session,
+      recoveryCodes: Array.isArray(recoveryCodes)
+        ? recoveryCodes.filter((c): c is string => typeof c === 'string')
+        : [],
+    };
+  }
+
   private throwIfChallengeRequired(data: Record<string, unknown>): void {
+    if (data?.passkeyRequired === true) {
+      throw new AuthError(
+        AuthErrorCode.PASSKEY_REQUIRED,
+        'Passkey required, call loginWithPasskey() to sign in',
+        undefined,
+        { body: data },
+      );
+    }
     if (data?.mfaRequired === true) {
       const mfa = this.requireChallenge(data.mfa, 'mfa', data);
       throw new AuthError(
@@ -1038,6 +1117,29 @@ export class DefaultAuthClient implements AuthClient {
         'MFA code required, call verifyMfaLogin() with the challenge from AuthError.details.mfa',
         undefined,
         { body: data, mfa },
+      );
+    }
+    if (data?.mfaEnrollmentRequired === true) {
+      const challenge = this.requireChallenge(
+        data.mfaEnrollment,
+        'mfaEnrollment',
+        data,
+      );
+      const { emailCodeRequired } = data.mfaEnrollment as Record<
+        string,
+        unknown
+      >;
+      throw new AuthError(
+        AuthErrorCode.MFA_ENROLLMENT_REQUIRED,
+        'MFA enrollment required, call beginMfaEnrollment() with the challenge from AuthError.details.mfaEnrollment',
+        undefined,
+        {
+          body: data,
+          mfaEnrollment: {
+            ...challenge,
+            emailCodeRequired: emailCodeRequired === true,
+          },
+        },
       );
     }
     if (data?.stepUpRequired === true) {
@@ -1053,7 +1155,7 @@ export class DefaultAuthClient implements AuthClient {
 
   private requireChallenge(
     raw: unknown,
-    field: 'mfa' | 'stepUp',
+    field: 'mfa' | 'mfaEnrollment' | 'stepUp',
     body: Record<string, unknown>,
   ): TwoFactorChallenge {
     const challenge =
