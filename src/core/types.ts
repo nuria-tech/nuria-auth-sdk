@@ -201,6 +201,25 @@ export interface VerifyMfaLoginOptions {
   recoveryCode?: string;
 }
 
+export interface MfaEnrollmentChallenge extends TwoFactorChallenge {
+  emailCodeRequired: boolean;
+}
+
+export interface BeginMfaEnrollmentOptions {
+  challengeId: string;
+  emailCode?: string;
+}
+
+export interface ConfirmMfaEnrollmentOptions {
+  challengeId: string;
+  code: string;
+}
+
+export interface MfaEnrollmentResult {
+  session: Session;
+  recoveryCodes: string[];
+}
+
 export interface StorageAdapter {
   get(key: string): Promise<string | null> | string | null;
   set(key: string, value: string): Promise<void> | void;
@@ -476,6 +495,12 @@ export interface AuthClient {
   verifyLoginCode(options: VerifyLoginCodeOptions): Promise<Session>;
   /** Completes a login that threw `AuthErrorCode.MFA_REQUIRED` with a TOTP or recovery code. */
   verifyMfaLogin(options: VerifyMfaLoginOptions): Promise<Session>;
+  beginMfaEnrollment(
+    options: BeginMfaEnrollmentOptions,
+  ): Promise<TotpEnrollment>;
+  confirmMfaEnrollment(
+    options: ConfirmMfaEnrollmentOptions,
+  ): Promise<MfaEnrollmentResult>;
   loginWithGoogleCode(options: GoogleCodeLoginOptions): Promise<Session>;
   /**
    * Direct password login against `/v2/login`. First-class v2 method —

@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [9.8.0] - 2026-12-29
+
+Adds client support for a second factor required by the user's company. Against a server that does not require it, nothing changes: no new field appears in any response and every existing call behaves as before.
+
+### Added
+
+- **`AuthErrorCode.PASSKEY_REQUIRED`**: when the company requires a second factor and the user already has a passkey, `loginWithPassword`, `loginWithMagicLink`, `verifyLoginCode` and `forceResetPassword` throw `PASSKEY_REQUIRED`. There is no challenge to answer: sign in with `loginWithPasskey`.
+- **`AuthErrorCode.MFA_ENROLLMENT_REQUIRED`**: when the user has no second factor yet, the same four calls throw `MFA_ENROLLMENT_REQUIRED` with the challenge in `error.details.mfaEnrollment` (`TwoFactorChallenge` plus `emailCodeRequired`). A response without a usable challenge throws `TOKEN_EXCHANGE_FAILED`.
+- **`beginMfaEnrollment({ challengeId, emailCode? })`**: returns `{ secret, otpauthUri }` for the authenticator app. It does not create a session.
+- **`confirmMfaEnrollment({ challengeId, code })`**: activates TOTP, installs the session exactly like `verifyMfaLogin` and returns `{ session, recoveryCodes }`. The recovery codes are shown once and the SDK never stores them.
+- New exported types `MfaEnrollmentChallenge`, `BeginMfaEnrollmentOptions`, `ConfirmMfaEnrollmentOptions` and `MfaEnrollmentResult`.
+
+### Changed
+
+- **`AuthClient` gained required members** (`beginMfaEnrollment`, `confirmMfaEnrollment`). Code that implements or mocks this interface by hand must add them.
+- **`AuthErrorCode` gained `PASSKEY_REQUIRED` and `MFA_ENROLLMENT_REQUIRED`**: an exhaustive `switch` over `AuthErrorCode` stops compiling until it handles the two new members.
+- A response with `mfaRequired: true` and `passkeyRequired: true`, which 9.7 reported as `TOKEN_EXCHANGE_FAILED`, now throws `PASSKEY_REQUIRED`.
+
 ## [9.7.0] - 2026-10-29
 
 Adds client support for multi-factor sign-in. Against a server that does not enforce it, nothing changes: no new field appears in any response and every existing call behaves as before.

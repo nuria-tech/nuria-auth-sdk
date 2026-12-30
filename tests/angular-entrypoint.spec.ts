@@ -28,6 +28,17 @@ function createMockAuth() {
       tokens: { accessToken: 'token-from-mfa' },
       createdAt: Date.now(),
     })),
+    beginMfaEnrollment: vi.fn(async () => ({
+      secret: 'S',
+      otpauthUri: 'otpauth://x',
+    })),
+    confirmMfaEnrollment: vi.fn(async () => ({
+      session: {
+        tokens: { accessToken: 'token-from-enrollment' },
+        createdAt: Date.now(),
+      },
+      recoveryCodes: [],
+    })),
     loginWithGoogleCode: vi.fn(async () => ({
       tokens: { accessToken: 'token-from-google-code' },
       createdAt: Date.now(),

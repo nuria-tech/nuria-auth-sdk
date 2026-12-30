@@ -67,9 +67,10 @@ Published on [npm](https://www.npmjs.com/package/@nuria-tech/auth-sdk).
 | Google (auth code / custom button) | `POST /v2/google/code` | `loginWithGoogleCode({ code, redirectUri? })` | `Session` tokens |
 | Code sent (passwordless OTP) | `POST /v2/login-code/challenge` + `POST /v2/2fa/verify-login` | `startLoginCodeChallenge(...)` + `verifyLoginCode(...)` | `Session` tokens after code verify |
 | Magic link (passwordless, email-delivered) | `POST /v2/login/magic/send` + `POST /v2/login/magic/verify` | `sendMagicLink({ email })` + `loginWithMagicLink({ token })` | `Session` tokens after link click |
-| Login + password (portal-only) | `POST /v2/login` | `loginWithPassword(...)` | `Session` tokens (or `FORCE_PASSWORD_RESET` / `MFA_REQUIRED` / `STEP_UP_REQUIRED` error) |
-| Force password reset | `POST /v2/password/force-reset` | `forceResetPassword(newPassword, resetToken)` | `Session` tokens (or `MFA_REQUIRED` / `STEP_UP_REQUIRED` error) |
+| Login + password (portal-only) | `POST /v2/login` | `loginWithPassword(...)` | `Session` tokens (or `FORCE_PASSWORD_RESET` / `MFA_REQUIRED` / `PASSKEY_REQUIRED` / `MFA_ENROLLMENT_REQUIRED` / `STEP_UP_REQUIRED` error) |
+| Force password reset | `POST /v2/password/force-reset` | `forceResetPassword(newPassword, resetToken)` | `Session` tokens (or `MFA_REQUIRED` / `PASSKEY_REQUIRED` / `MFA_ENROLLMENT_REQUIRED` / `STEP_UP_REQUIRED` error) |
 | MFA login (TOTP or recovery code) | `POST /v2/login/mfa/verify` | `verifyMfaLogin({ challengeId, code? \| recoveryCode? })` | `Session` tokens after the `MFA_REQUIRED` challenge is answered |
+| MFA enrollment during login | `POST /v2/login/mfa/enroll/begin` + `POST /v2/login/mfa/enroll/confirm` | `beginMfaEnrollment({ challengeId, emailCode? })` + `confirmMfaEnrollment({ challengeId, code })` | `{ session, recoveryCodes }` after the `MFA_ENROLLMENT_REQUIRED` challenge is answered |
 | Password reset request | `POST /v2/password/reset` | `resetPassword({ email })` | `void` — sends reset email |
 | Password recovery | `POST /v2/password/recover` | `recoverPassword({ token, newPassword })` | `void` — resets password using token |
 | Change password | `PATCH /v2/me/password` | `changePassword({ oldPassword, newPassword })` | `void` — requires active session |
@@ -121,6 +122,78 @@ code challenge); finish it with `verifyLoginCode`.
 
 All of this only shows up when the server enables it. Against a server without
 MFA enforcement nothing changes.
+
+### Required second factor: passkey or enrollment during login (v9.8.0)
+
+When the user's company requires a second factor and the user has no
+authenticator (TOTP), the same four calls throw one of:
+
+- `AuthErrorCode.PASSKEY_REQUIRED`: the user has a passkey. There is no
+  challenge; call `loginWithPasskey()`.
+- `AuthErrorCode.MFA_ENROLLMENT_REQUIRED`: the user has to register an
+  authenticator now. `error.details.mfaEnrollment` is an `MfaEnrollmentChallenge`
+  (`TwoFactorChallenge` plus `emailCodeRequired`).
+
+```ts
+import {
+  AuthError,
+  AuthErrorCode,
+  type AuthClient,
+  type MfaEnrollmentChallenge,
+} from '@nuria-tech/auth-sdk';
+
+async function signIn(
+  auth: AuthClient,
+  email: string,
+  password: string,
+): Promise<MfaEnrollmentChallenge | null> {
+  try {
+    await auth.loginWithPassword({ email, password });
+  } catch (error) {
+    if (!(error instanceof AuthError)) throw error;
+    if (error.code === AuthErrorCode.PASSKEY_REQUIRED) {
+      await auth.loginWithPasskey({ email });
+      return null;
+    }
+    if (
+      error.code === AuthErrorCode.MFA_ENROLLMENT_REQUIRED &&
+      error.details.mfaEnrollment
+    ) {
+      return error.details.mfaEnrollment;
+    }
+    throw error;
+  }
+  return null;
+}
+```
+
+With the returned challenge, call the two enrollment steps:
+
+```ts
+const { secret, otpauthUri } = await auth.beginMfaEnrollment({
+  challengeId,
+  emailCode,
+});
+
+const { session, recoveryCodes } = await auth.confirmMfaEnrollment({
+  challengeId,
+  code,
+});
+```
+
+- `emailCode` is the 6-digit code sent to `destinationMasked`. Pass it when
+  `emailCodeRequired` is `true` and omit it otherwise. `beginMfaEnrollment` does
+  not create a session.
+- `code` is the 6-digit code from the authenticator app. `confirmMfaEnrollment`
+  installs the session like every other login.
+- Show `secret`, `otpauthUri` and `recoveryCodes` on screen only. Never store or
+  log them; the SDK does not keep them either. `recoveryCodes` is `[]` if the
+  server sent none.
+- The challenge lives 10 minutes and the number of attempts is limited. A `401`
+  can mean a wrong code or an invalid challenge.
+- If the confirm response is lost, TOTP may already be active: sign in again,
+  answer `MFA_REQUIRED` with a new code and generate new recovery codes with
+  `auth.account.regenerateRecoveryCodes({ code })`.
 
 ### Login methods config
 
@@ -754,6 +827,10 @@ interface AuthClient {
   loginWithPassword(options: PasswordLoginOptions): Promise<Session>;
   /** Answers an MFA_REQUIRED challenge with a TOTP code or a single-use recovery code (exactly one). POST /v2/login/mfa/verify. */
   verifyMfaLogin(options: VerifyMfaLoginOptions): Promise<Session>;
+  /** Starts the enrollment of an MFA_ENROLLMENT_REQUIRED challenge. Creates no session. POST /v2/login/mfa/enroll/begin. */
+  beginMfaEnrollment(options: BeginMfaEnrollmentOptions): Promise<TotpEnrollment>;
+  /** Activates TOTP and installs the session. Show recoveryCodes once, never store them. POST /v2/login/mfa/enroll/confirm. */
+  confirmMfaEnrollment(options: ConfirmMfaEnrollmentOptions): Promise<MfaEnrollmentResult>;
   /** Exchanges a scoped reset token (from a FORCE_PASSWORD_RESET error) for a full session. POST /v2/password/force-reset. */
   forceResetPassword(newPassword: string, resetToken: string): Promise<Session>;
   /** Passwordless passkey (WebAuthn) login. Drives navigator.credentials.get() then mints a session. Browser only. */

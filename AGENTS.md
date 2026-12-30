@@ -127,13 +127,15 @@ flow were dropped in v6 (see CHANGELOG).
 | Method | Backend endpoint | Input |
 |--------|-----------------|-------|
 | `startLogin()` + `handleRedirectCallback()` | `/v2/oauth/authorize` → `/v2/oauth/token` | PKCE redirect (recommended for consumer SPAs) |
-| `loginWithPassword({ email, password })` | `POST /v2/login` | Direct password, portal-only (accounts.nuria.com.br). Throws `FORCE_PASSWORD_RESET` when server requires a password upgrade, `MFA_REQUIRED` (`details.mfa`) when the account has TOTP and the server enforces MFA, `STEP_UP_REQUIRED` (`details.stepUp`) on risk step-up. |
-| `forceResetPassword(newPassword, resetToken)` | `POST /v2/password/force-reset` | Exchanges the scoped reset token (from `FORCE_PASSWORD_RESET` error) for a full session. May throw `MFA_REQUIRED` / `STEP_UP_REQUIRED`. |
+| `loginWithPassword({ email, password })` | `POST /v2/login` | Direct password, portal-only (accounts.nuria.com.br). Throws `FORCE_PASSWORD_RESET` when server requires a password upgrade, `MFA_REQUIRED` (`details.mfa`) when the account has TOTP and the server enforces MFA, `STEP_UP_REQUIRED` (`details.stepUp`) on risk step-up, `PASSKEY_REQUIRED` / `MFA_ENROLLMENT_REQUIRED` (`details.mfaEnrollment`) when the company requires a second factor. |
+| `forceResetPassword(newPassword, resetToken)` | `POST /v2/password/force-reset` | Exchanges the scoped reset token (from `FORCE_PASSWORD_RESET` error) for a full session. May throw `MFA_REQUIRED` / `PASSKEY_REQUIRED` / `MFA_ENROLLMENT_REQUIRED` / `STEP_UP_REQUIRED`. |
 | `loginWithGoogleCode({ code, redirectUri? })` | `POST /v2/google/code` | Google authorization code (custom button / `google.accounts.oauth2.initCodeClient`); backend does the `/token` exchange |
 | `sendMagicLink({ email })` | `POST /v2/login/magic/send` | Sends a magic-link email. |
-| `loginWithMagicLink({ token })` | `POST /v2/login/magic/verify` | Exchanges the magic-link token for a session. `credentials: 'include'` so the RT cookie is set. May throw `MFA_REQUIRED` / `STEP_UP_REQUIRED`. |
-| `startLoginCodeChallenge()` + `verifyLoginCode()` | `/v2/login-code/challenge` → `/v2/2fa/verify-login` | Passwordless OTP. May throw `MFA_REQUIRED` / `STEP_UP_REQUIRED` (see v9.7.0 notes below); also finishes a `STEP_UP_REQUIRED` challenge. |
+| `loginWithMagicLink({ token })` | `POST /v2/login/magic/verify` | Exchanges the magic-link token for a session. `credentials: 'include'` so the RT cookie is set. May throw `MFA_REQUIRED` / `PASSKEY_REQUIRED` / `MFA_ENROLLMENT_REQUIRED` / `STEP_UP_REQUIRED`. |
+| `startLoginCodeChallenge()` + `verifyLoginCode()` | `/v2/login-code/challenge` → `/v2/2fa/verify-login` | Passwordless OTP. May throw `MFA_REQUIRED` / `PASSKEY_REQUIRED` / `MFA_ENROLLMENT_REQUIRED` / `STEP_UP_REQUIRED` (see v9.7.0 and v9.8.0 notes below); also finishes a `STEP_UP_REQUIRED` challenge. |
 | `verifyMfaLogin({ challengeId, code?, recoveryCode? })` *(v9.7.0)* | `POST /v2/login/mfa/verify` | Answers an `MFA_REQUIRED` challenge. Exactly one of `code` (6-digit TOTP) or `recoveryCode` (`xxxx-xxxx-xxxx`, single use). Returns `Session`. |
+| `beginMfaEnrollment({ challengeId, emailCode? })` *(v9.8.0)* | `POST /v2/login/mfa/enroll/begin` | Starts the enrollment of an `MFA_ENROLLMENT_REQUIRED` challenge. Returns `{ secret, otpauthUri }`; creates no session. |
+| `confirmMfaEnrollment({ challengeId, code })` *(v9.8.0)* | `POST /v2/login/mfa/enroll/confirm` | Activates TOTP with the 6-digit code. Installs the session like `verifyMfaLogin` and returns `{ session, recoveryCodes }`. |
 | `resetPassword({ email })` | `POST /v2/password/reset` | Public — sends reset email |
 | `recoverPassword({ token, newPassword })` | `POST /v2/password/recover` | Recovery token in `Authorization: Bearer` header |
 | `changePassword({ oldPassword, newPassword })` | `PATCH /v2/me/password` | Requires active session |
@@ -173,6 +175,15 @@ flow were dropped in v6 (see CHANGELOG).
   `AuthErrorCode.STEP_UP_REQUIRED` with `error.details.stepUp` (an e-mail code challenge),
   finished with `verifyLoginCode`.
 - Both behaviors appear only when the server enables them. Against a server without them nothing changes.
+- **Required second factor (v9.8.0):** when the user's company requires a second factor and the user
+  has no TOTP, the same four calls throw `PASSKEY_REQUIRED` (no challenge, use `loginWithPasskey`) or
+  `MFA_ENROLLMENT_REQUIRED` with `error.details.mfaEnrollment` (`TwoFactorChallenge` plus
+  `emailCodeRequired`). `throwIfChallengeRequired` tests `passkeyRequired` before `mfaRequired`, because
+  the server sends both `true` without an `mfa` object. A missing challenge fails with
+  `TOKEN_EXCHANGE_FAILED`. `secret`, `otpauthUri` and `recoveryCodes` never go to storage, logs or error
+  messages; `recoveryCodes` is `[]` if the server sent none, since the session is already valid.
+  New exported types: `MfaEnrollmentChallenge`, `BeginMfaEnrollmentOptions`,
+  `ConfirmMfaEnrollmentOptions`, `MfaEnrollmentResult`.
 
 ### v7 surface notes
 
